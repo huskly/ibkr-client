@@ -759,3 +759,23 @@ void test("one listing repeated across sections is one candidate, not an ambigui
   });
   assert.equal(contract.conid, 800000001);
 });
+
+void test("a derivative month that the search does not list has no expiries", async () => {
+  const client = new FakeIbkrClient((input) => {
+    if (input.path === "iserver/secdef/search") return nqSearch;
+    throw new Error(`Unexpected request: ${input.path}`);
+  });
+  assert.deepEqual(
+    await client.getDerivativeExpiries({
+      assetClass: "FOP",
+      underlying: "NQ",
+      from: "2026-10-01",
+      to: "2026-10-31",
+    }),
+    []
+  );
+  assert.deepEqual(
+    client.calls.map((call) => call.path),
+    ["iserver/secdef/search"]
+  );
+});

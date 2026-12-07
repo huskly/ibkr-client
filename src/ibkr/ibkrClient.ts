@@ -174,6 +174,8 @@ interface PriceHistoryCandidate {
 interface OptionUnderlying {
   conid: number;
   symbol: string;
+  /** The months that IBKR lists for the option series, or `null` when IBKR does not state them. */
+  months: ReadonlySet<string> | null;
 }
 
 interface OptionDiscoveryResult {
@@ -332,6 +334,11 @@ interface SecdefListing {
   readonly exchanges: readonly string[];
   /** IBKR's own description of the listing, when it supplies one. */
   readonly description: string | null;
+  /**
+   * The months, such as `FEB27`, that the matched sections list. The value is `null` when a matched
+   * section does not state its months, because then the absence of a month is not evidence.
+   */
+  readonly months: ReadonlySet<string> | null;
 }
 
 /**
@@ -376,10 +383,28 @@ function secdefListings(
         supportsSmartOptions: supportsSmartOptions(sections),
         exchanges,
         description,
+        months: listedMonths(matched),
       },
     ];
   });
   return [...new Map(listings.map((listing) => [listing.conid, listing])).values()];
+}
+
+/** The union of the months that every section states, or `null` when one section states none. */
+function listedMonths(sections: readonly { months?: unknown }[]): ReadonlySet<string> | null {
+  const months = new Set<string>();
+  for (const section of sections) {
+    const stated =
+      typeof section.months === "string"
+        ? section.months
+            .split(";")
+            .map((month) => month.trim().toUpperCase())
+            .filter(Boolean)
+        : [];
+    if (stated.length === 0) return null;
+    for (const month of stated) months.add(month);
+  }
+  return months;
 }
 
 /** The listings that route options on SMART, which is the US listing a caller means. */
@@ -6499,6 +6524,8 @@ export class IbkrClient
       );
     }
     const exchange = requestedExchange ?? (exchanges.length === 1 ? exchanges[0] : undefined);
+    // A month that the search does not list has no contracts, and its strikes are always empty.
+    if (candidate.months !== null && !candidate.months.has(month)) return [];
 
     const strikes = await this.req<IbkrSecdefStrikesResponse>({
       path: "iserver/secdef/strikes",
@@ -6674,7 +6701,7 @@ export class IbkrClient
     const [underlying] = eligible;
     if (underlying === undefined)
       throw new Error(`IBKR lost the selected underlying for ${symbol}`);
-    return { conid: underlying.conid, symbol };
+    return { conid: underlying.conid, symbol, months: underlying.months };
   }
 
   private async loadOptionContracts(
@@ -6703,6 +6730,11 @@ export class IbkrClient
           right: right ?? null,
           durationMs: this.elapsedSince(searchStarted),
         });
+        // Most series list only some months, such as the near months plus a quarterly cycle. A
+        // month that the search does not list has no contracts, and its strikes are always empty.
+        if (selectedUnderlying.months !== null && !selectedUnderlying.months.has(month)) {
+          return { underlying: selectedUnderlying, requests: [], listedStrikeCount: 0 };
+        }
 
         const strikesStarted = this.requestNow();
         const strikes = await this.req<IbkrSecdefStrikesResponse>(
@@ -6771,8 +6803,10 @@ export class IbkrClient
         cachedDefinitionCount += 1;
         contracts.push(...hit);
       }
-      const resolved: OptionDefinitionCacheEntry[] = [];
       for (const batch of chunks(pending, OPTION_SECDEF_INFO_BATCH_SIZE)) {
+        // Each batch is stored when it completes. A run that is aborted or fails later keeps the
+        // definitions it already paid for, so a retry asks IBKR only for the remainder.
+        const resolved: OptionDefinitionCacheEntry[] = [];
         let responses: unknown[];
         try {
           responses = await Promise.all(
@@ -6854,8 +6888,8 @@ export class IbkrClient
             });
           }
         }
+        await this.writeCachedOptionDefinitions(resolved);
       }
-      await this.writeCachedOptionDefinitions(resolved);
       this.emitOptionDiscoveryTelemetry({
         phase: "DEFINITIONS",
         symbol,
