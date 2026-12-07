@@ -359,7 +359,9 @@ error contains the requested interval and all available boundaries from complete
 interval. Authentication, entitlement, invalid contract, and ambiguous contract errors do not start
 recovery.
 
-- `getOptionExpiries(...)` discovers weekly and monthly maturities across month buckets.
+- `getOptionExpiries(...)` discovers weekly and monthly maturities across month buckets. It requests
+  only the months that the `secdef/search` option section lists. A month that IBKR does not list
+  gives no expiries. Many series list only the near months and a quarterly cycle.
 - `getOptionChain(symbol, expiry, right?)` is the strict strategy-ready path. It returns only
   exact-expiry contracts that have bid, ask, and delta values. It fails if no contract has all three
   values. Set `right` to `C` or `P` to skip definition and quote requests for the unused side.
@@ -484,6 +486,8 @@ const client = new IbkrClient(config, {
 - The cache is an accelerator, never an authority. A rejected read, a result of the wrong length, or
   a record that is not a whole contract for its key is treated as a miss, and the broker answers.
 - A partial or malformed broker answer is never stored.
+- Each batch of definitions is stored when it completes. If discovery stops later, the next run
+  requests only the remaining definitions.
 - A failed write never fails discovery.
 - The `DEFINITIONS` telemetry phase reports `cachedDefinitionCount` beside `definitionRequestCount`.
 
@@ -556,7 +560,8 @@ Full-chain contract discovery always calls `secdef/search` before `secdef/strike
 keeps that priming state in the authenticated session. The client serializes the complete priming
 transaction with all other security-definition searches. An exact OSI lookup runs its search and
 one `secdef/info` request in the same serialized transaction. The client caches an identical exact
-lookup, but a different lookup primes the session again. Empty post-prime strikes and incomplete
+lookup, but a different lookup primes the session again. A month that the search lists but that has
+empty post-prime strikes throws. Empty post-prime strikes and incomplete
 bid/ask/delta snapshots throw instead of looking like a valid chain with no candidates.
 Request shaping is resilient by design: option discovery normalizes the requested symbol,
 applies bounded batching for secondary-definition and market-data calls, and retries read-only

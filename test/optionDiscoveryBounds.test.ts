@@ -356,3 +356,77 @@ void test("a cached record that states no class is used when its root is the und
 
   assert.deepEqual(definitionRequests(client), [100], "the stated absence is a hit");
 });
+
+/** A put series that IBKR lists in `months`, with one definition for each month and strike. */
+function listedMonthsResponder(months: string, strikes: readonly number[]) {
+  const maturities: Readonly<Record<string, string>> = {
+    SEP26: "20260918",
+    OCT26: "20261016",
+    NOV26: "20261120",
+  };
+  return (input: RequestInput): unknown => {
+    if (input.path === "iserver/secdef/search") {
+      return [{ conid: 416904, symbol: "SPX", sections: [{ secType: "OPT", months }] }];
+    }
+    if (input.path === "iserver/secdef/strikes") return { call: [], put: strikes };
+    if (input.path === "iserver/secdef/info") {
+      const strike = Number(input.params?.["strike"]);
+      const maturityDate = maturities[String(input.params?.["month"])];
+      return [{ conid: 1000 + strike, symbol: "SPX", maturityDate, right: "P", strike }];
+    }
+    throw new Error(`Unexpected request: ${input.path}`);
+  };
+}
+
+void test("a month that the search does not list has no expiries and costs no strikes request", async () => {
+  const client = new FakeIbkrClient(listedMonthsResponder("SEP26;NOV26", [100]));
+
+  const expiries = await client.getOptionExpiries("SPX", "P", "2026-09-01", "2026-11-30");
+
+  assert.deepEqual(expiries, ["2026-09-18", "2026-11-20"]);
+  assert.deepEqual(
+    client.calls
+      .filter((call) => call.path === "iserver/secdef/strikes")
+      .map((call) => call.params?.["month"]),
+    ["SEP26", "NOV26"]
+  );
+});
+
+void test("a listed month with empty strikes still rejects", async () => {
+  const client = new FakeIbkrClient(listedMonthsResponder("SEP26", []));
+  await assert.rejects(
+    client.getOptionExpiries("SPX", "P", "2026-09-01", "2026-09-30"),
+    /empty option strikes for SPX SEP26/
+  );
+});
+
+void test("each completed definition batch is stored before a later batch fails", async () => {
+  const writes: OptionDefinitionCacheEntry[][] = [];
+  const cache: OptionDefinitionCache = {
+    get: (keys) => Promise.resolve(keys.map(() => null)),
+    set: (entries) => {
+      writes.push([...entries]);
+      return Promise.resolve();
+    },
+  };
+  const strikes = Array.from({ length: 10 }, (_value, index) => 100 + index);
+  const listed = listedMonthsResponder("SEP26", strikes);
+  const client = new FakeIbkrClient(
+    (input) => {
+      if (input.path === "iserver/secdef/info" && Number(input.params?.["strike"]) >= 108) {
+        throw new Error("terminal definition failure");
+      }
+      return listed(input);
+    },
+    { optionDefinitionCache: cache }
+  );
+
+  await assert.rejects(
+    client.getOptionExpiries("SPX", "P", "2026-09-01", "2026-09-30"),
+    /terminal definition failure/
+  );
+  assert.deepEqual(
+    writes.map((batch) => batch.map((entry) => entry.key.strike)),
+    [strikes.slice(0, 8)]
+  );
+});

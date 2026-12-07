@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Skip the months that the `secdef/search` option section does not list in option and derivative
+  discovery. `getOptionExpiries` and `getDerivativeExpiries` no longer fail with "empty option
+  strikes" when a range includes a month that the series does not list. A listed month with empty
+  strikes still throws.
+- Store each batch of option definitions in `optionDefinitionCache` when it completes. An aborted or
+  failed discovery keeps the definitions that it already resolved.
+
 - Do the OAuth 1.0a handshake in this package with `node:crypto`. Remove the `ibkr-client`
   dependency and its transitive `node-forge`, `undici`, `ws`, `rxjs`, and `rxwebsocket`
   dependencies. This removes the node-forge advisory GHSA-86w9-cpqp-85rv from the dependency tree.
