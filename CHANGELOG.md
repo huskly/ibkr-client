@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 4.6.1
 
 - Skip the months that the `secdef/search` option section does not list in option and derivative
   discovery. `getOptionExpiries` and `getDerivativeExpiries` no longer fail with "empty option
@@ -8,6 +8,8 @@
   strikes still throws.
 - Store each batch of option definitions in `optionDefinitionCache` when it completes. An aborted or
   failed discovery keeps the definitions that it already resolved.
+
+## 4.6.0
 
 - Do the OAuth 1.0a handshake in this package with `node:crypto`. Remove the `ibkr-client`
   dependency and its transitive `node-forge`, `undici`, `ws`, `rxjs`, and `rxwebsocket`
