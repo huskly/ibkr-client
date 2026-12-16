@@ -399,7 +399,25 @@ export class IbkrRequestScheduler {
       this.rejectJob(job, error);
       return;
     }
-    const delayMs = this.retryDelay(job.attempts, classification.retryAfterMs);
+    const strikes = job.pacing?.key === "GET iserver/secdef/strikes";
+    const delayMs = Math.max(
+      strikes ? 5_000 : 0,
+      this.retryDelay(job.attempts, classification.retryAfterMs)
+    );
+    // Record the cooldown even when the caller owns all retries.
+    if (strikes && job.pacing) {
+      const key = job.pacing.key;
+      this.endpointNextStartAt.set(
+        key,
+        Math.max(this.endpointNextStartAt.get(key) ?? 0, this.now() + delayMs)
+      );
+      this.emitTelemetry({
+        event: "THROTTLED",
+        endpoint: job.endpoint,
+        attempt: job.attempts + 1,
+        delayMs,
+      });
+    }
     if (job.secdefInfo) {
       this.effectiveSecdefInfoMinStartIntervalMs = Math.max(
         this.effectiveSecdefInfoMinStartIntervalMs,
@@ -428,7 +446,7 @@ export class IbkrRequestScheduler {
       return;
     }
     job.attempts += 1;
-    if (!job.secdefInfo) {
+    if (!job.secdefInfo && !strikes) {
       this.backoffUntil = Math.max(this.backoffUntil, this.now() + delayMs);
       this.emitTelemetry({
         event: "THROTTLED",
