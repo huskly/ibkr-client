@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.6.2
+
+- Start `secdef/strikes` requests at least one second apart per client. After HTTP 429, wait
+  at least five seconds or the longer retry delay before the next strike request. This delay
+  applies even when retries are off. Other endpoints can continue.
+
 ## 4.6.1
 
 - Skip the months that the `secdef/search` option section does not list in option and derivative
