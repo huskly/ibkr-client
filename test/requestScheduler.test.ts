@@ -59,6 +59,45 @@ function clock() {
   };
 }
 
+for (const maxRetries of [0, 1]) {
+  void test(`strike cooldown is shared and local with ${maxRetries} retries`, async () => {
+    const time = clock();
+    const scheduler = new IbkrRequestScheduler({
+      ...time,
+      maxRetries,
+      jitterRatio: 0,
+      classifyError: () => ({ kind: "THROTTLED", retryAfterMs: 8000 }),
+    });
+    const strikes = {
+      endpoint: "secdef/strikes",
+      priority: "DISCOVERY",
+      retryable: true,
+      pacing: { key: "GET iserver/secdef/strikes", minStartIntervalMs: 1000 },
+    } as const;
+    const starts: number[] = [];
+    const first = scheduler.schedule(strikes, async () => {
+      starts.push(time.now());
+      if (starts.length === 1) throw new Error("429");
+    });
+    const result = maxRetries === 0 ? assert.rejects(first, IbkrRequestSchedulerError) : first;
+    const second = scheduler.schedule(strikes, async () => {
+      starts.push(time.now());
+    });
+    await flush();
+    const other = scheduler.schedule({ endpoint: "tickle", priority: "STANDARD" }, async () =>
+      time.now()
+    );
+    await time.advance(100);
+    assert.equal(await time.finish(other), 100);
+    await time.advance(7899);
+    assert.deepEqual(starts, [0]);
+    await time.advance(1);
+    assert.deepEqual(starts, [0, 8000]);
+    await time.finish(Promise.all([result, second]));
+    assert.deepEqual(starts, maxRetries === 0 ? [0, 8000] : [0, 8000, 9000]);
+  });
+}
+
 void test("global starts wait until exactly 100 ms, including different endpoints", async () => {
   const time = clock();
   const starts: number[] = [];

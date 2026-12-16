@@ -8079,6 +8079,7 @@ export class IbkrClient
   ): { key: string; minStartIntervalMs: number } | undefined {
     const method = input.method ?? "GET";
     const intervals: Readonly<Record<string, number>> = {
+      "GET iserver/secdef/strikes": 1_000,
       "GET iserver/account/orders": 5_000,
       "GET iserver/account/trades": 5_000,
       "GET portfolio/accounts": 5_000,

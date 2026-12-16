@@ -784,10 +784,15 @@ The scheduler also enforces these intervals between request starts:
 | Endpoint | Minimum interval |
 | --- | --- |
 | GET orders, GET trades, GET portfolio accounts | 5 s each |
+| GET secdef/strikes | 1 s (client policy) |
 | GET market-data snapshot | 100 ms |
 | GET market-data history | 1.2 s (at most 50 starts per minute) |
 | POST tickle | 1 s (conservative use of the documented GET limit) |
 | POST portfolio-analysis transactions | 15 minutes |
+
+After a 429 on `secdef/strikes`, all strike requests on this client wait at least 5 s or the
+retry delay, whichever is longer. This applies even with retries disabled. Other endpoints
+can continue unless IBKR blocks the client.
 
 Short intervals wait in the scheduler. A request that is too early for the 15-minute interval
 fails immediately with `IbkrRequestSchedulerError`, code `IBKR_THROTTLED`, and the remaining
